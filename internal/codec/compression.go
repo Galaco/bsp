@@ -82,9 +82,10 @@ func DecodeLZMA(raw []byte, expected uint32, allowTrailing bool, limits Limits) 
 	copy(header[:5], raw[12:17])
 	binary.LittleEndian.PutUint64(header[5:], uint64(actual))
 	stream := io.MultiReader(bytes.NewReader(header[:]), bytes.NewReader(raw[sourceLZMAHeaderBytes:int(streamEnd)]))
-	// DictCap is a minimum, not a ceiling. The effective dictionary was
-	// checked above; using the library minimum avoids its 8 MiB default.
-	reader, err := (lzma.ReaderConfig{DictCap: lzma.MinDictCap}).NewReader(stream)
+	// Since xz v0.5.15 DictCap is a ceiling: a header dictionary larger than
+	// it is rejected. Pass the effective dictionary checked above, which also
+	// avoids the library's 8 MiB default.
+	reader, err := (lzma.ReaderConfig{DictCap: int(dictionaryBytes)}).NewReader(stream)
 	if err != nil {
 		return nil, err
 	}
