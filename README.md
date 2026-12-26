@@ -125,6 +125,9 @@ are supported; game alignment/trailer bytes are retained but never decoded.
 `MaxLZMADictionaryBytes` to 64 MiB. Zero selects defaults; negative options return
 `ErrInvalidOptions`. Limits are overridable safety policy, not format limits.
 Logical access above a limit returns `ErrLimitExceeded` before decoder allocation.
+Within the limits, allocation follows the stream rather than its header: the
+dictionary is no larger than the output the stream advertises or could produce
+(at most 8192 bytes per stream byte), and the output buffer grows as it is decoded.
 Malformed frames return contextual errors; raw reads/export retain opaque bytes.
 
 Typed setters emit uncompressed data atomically and clear only applicable

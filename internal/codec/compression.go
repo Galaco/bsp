@@ -17,6 +17,21 @@ const (
 	DefaultMaxLZMADictionaryBytes uint64 = 64 << 20
 
 	sourceLZMAHeaderBytes = 17
+
+	// minInitialOutputBytes and initialOutputRatio size the first output
+	// buffer: the larger of the minimum and the ratio times the stream size,
+	// but never more than the advertised output. The buffer then doubles as
+	// output arrives, so memory follows what the stream really produces.
+	minInitialOutputBytes = 64 << 10
+	initialOutputRatio    = 16
+
+	// maxLZMAOutputPerStreamByte bounds how much output one byte of LZMA
+	// stream can produce. The cheapest output is a repeated 273-byte match,
+	// which takes 14 adaptive bits; the range coder's probabilities saturate
+	// at 2017/2048, so each costs at least log2(2048/2017) ≈ 0.022 bits.
+	// That allows at most about 7090 bytes of output per byte of stream
+	// (liblzma reaches 7033 compressing 64 MiB of zeros).
+	maxLZMAOutputPerStreamByte = 8192
 )
 
 // ErrLimitExceeded identifies decoded-size, dictionary, and address-space limits.
@@ -80,6 +95,14 @@ func DecodeLZMA(raw []byte, expected uint32, allowTrailing bool, limits Limits) 
 
 	var header [lzma.HeaderLen]byte
 	copy(header[:5], raw[12:17])
+	// A stream cannot refer back further than the output it has produced,
+	// so a dictionary larger than the most output it can produce decodes
+	// identically. Shrinking it stops a small lump that advertises a large
+	// dictionary from allocating it.
+	if bound := dictionaryBound(streamBytes, actual); dictionaryBytes > bound {
+		dictionaryBytes = bound
+		binary.LittleEndian.PutUint32(header[1:5], uint32(dictionaryBytes))
+	}
 	binary.LittleEndian.PutUint64(header[5:], uint64(actual))
 	stream := io.MultiReader(bytes.NewReader(header[:]), bytes.NewReader(raw[sourceLZMAHeaderBytes:int(streamEnd)]))
 	// Since v0.5.14 DictCap is a ceiling on the header's dictionary size
@@ -90,8 +113,8 @@ func DecodeLZMA(raw []byte, expected uint32, allowTrailing bool, limits Limits) 
 	if err != nil {
 		return nil, err
 	}
-	decoded := make([]byte, int(actual))
-	if _, err := io.ReadFull(reader, decoded); err != nil {
+	decoded, err := readKnownSize(reader, int(actual), initialOutputBytes(streamBytes, actual))
+	if err != nil {
 		return nil, err
 	}
 	// A known-size stream can finish without EOS. Do not read unboundedly
@@ -105,6 +128,66 @@ func DecodeLZMA(raw []byte, expected uint32, allowTrailing bool, limits Limits) 
 		return nil, errors.New("Source LZMA stream did not finish at its logical size")
 	}
 	return decoded, nil
+}
+
+// dictionaryBound returns the largest dictionary a stream of streamBytes
+// advertising actual bytes of output can use: no more than either the output
+// it advertises or the output it can produce, and no less than the decoder's
+// minimum.
+func dictionaryBound(streamBytes, actual uint32) uint64 {
+	bound := uint64(streamBytes) * maxLZMAOutputPerStreamByte
+	if bound > uint64(actual) {
+		bound = uint64(actual)
+	}
+	if bound < uint64(lzma.MinDictCap) {
+		bound = uint64(lzma.MinDictCap)
+	}
+	return bound
+}
+
+// initialOutputBytes returns how much output to allocate before decoding a
+// stream of streamBytes that advertises actual bytes of output.
+func initialOutputBytes(streamBytes, actual uint32) int {
+	initial := uint64(streamBytes) * initialOutputRatio
+	if initial < minInitialOutputBytes {
+		initial = minInitialOutputBytes
+	}
+	if initial > uint64(actual) {
+		initial = uint64(actual)
+	}
+	return int(initial)
+}
+
+// readKnownSize reads exactly size bytes from r, as io.ReadFull does, but
+// allocates initial bytes first and doubles the buffer as it fills, so a
+// stream that ends early or fails never causes an allocation much larger
+// than the output it produced.
+func readKnownSize(r io.Reader, size, initial int) ([]byte, error) {
+	if initial > size {
+		initial = size
+	}
+	buf := make([]byte, initial)
+	filled := 0
+	for filled < size {
+		if filled == len(buf) {
+			next := 2 * len(buf)
+			if next > size || next <= len(buf) {
+				next = size
+			}
+			grown := make([]byte, next)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := io.ReadFull(r, buf[filled:])
+		filled += n
+		if err != nil {
+			if err == io.EOF && filled > 0 {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	return buf, nil
 }
 
 // LZMAStoredSize validates framing and identifies the end of the advertised
