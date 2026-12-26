@@ -217,7 +217,7 @@ func TestDecodeLZMALimits(t *testing.T) {
 			}
 		})
 	}
-	for _, dictionary := range []uint32{0, 1, 4095, 4096, 4097} {
+	for _, dictionary := range []uint32{0, 1, 4095, 4096, 4097, 1 << 24} {
 		t.Run(fmt.Sprintf("accepted-dictionary-%d", dictionary), func(t *testing.T) {
 			raw := sourceLZMAFixture(t, sourceLZMANoEOSHex)
 			binary.LittleEndian.PutUint32(raw[13:17], dictionary)
