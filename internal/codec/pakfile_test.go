@@ -33,7 +33,7 @@ func TestPakfileFailedImportNeverExposesPreviousArchive(t *testing.T) {
 	if len(pak.Entries()) != 0 {
 		t.Fatal("failed import exposed old directory")
 	}
-	if _, err = pak.ReadFile("old"); !errors.Is(err, zip.ErrFormat) {
+	if _, err = pak.ReadFile("old", DefaultMaxDecodedLumpBytes); !errors.Is(err, zip.ErrFormat) {
 		t.Fatalf("lookup hid corrupt replacement=%v", err)
 	}
 	raw, err := pak.Encode()
@@ -43,7 +43,7 @@ func TestPakfileFailedImportNeverExposesPreviousArchive(t *testing.T) {
 	if err = pak.Decode(nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pak.ReadFile("old"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err = pak.ReadFile("old", DefaultMaxDecodedLumpBytes); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("absent replacement retained corrupt/previous state=%v", err)
 	}
 }

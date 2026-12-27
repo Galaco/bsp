@@ -179,3 +179,43 @@ func TestPakfileCorruptEntriesPreserveUnderlyingErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestPakfileEntryDecompressionLimit(t *testing.T) {
+	// MaxDecodedLumpBytes bounds the pakfile lump, and each entry decompressed from it
+	const limit = 4096
+	raw := pakTestZIP(t, []pakTestEntry{
+		{"bomb.txt", string(make([]byte, 1<<20)), zip.Deflate},
+		{"exact.txt", string(make([]byte, limit)), zip.Deflate},
+		{"over.txt", string(make([]byte, limit+1)), zip.Deflate},
+	})
+	if len(raw) > limit {
+		t.Fatalf("archive is %d bytes; the test needs it to fit the limit", len(raw))
+	}
+	exported, err := spatialFixture(t, bsp.ProfileSDK2013, map[bsp.LumpID][]byte{bsp.LumpPakfile: raw}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := bsp.Read(bytes.NewReader(exported), bsp.ReadOptions{Profile: bsp.ProfileSDK2013, MaxDecodedLumpBytes: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pak, err := file.Pakfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := pak.ReadFile("exact.txt"); err != nil || len(data) != limit {
+		t.Fatalf("entry at the limit: %d bytes, error %v", len(data), err)
+	}
+	for _, name := range []string{"bomb.txt", "over.txt"} {
+		if data, err := pak.ReadFile(name); !errors.Is(err, bsp.ErrLimitExceeded) || data != nil {
+			t.Fatalf("%s: got %d bytes, error %v; want ErrLimitExceeded", name, len(data), err)
+		}
+	}
+
+	// The default limit admits ordinary entries
+	pak, err = spatialFixture(t, bsp.ProfileSDK2013, map[bsp.LumpID][]byte{bsp.LumpPakfile: raw}).Pakfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requirePakContents(t, pak, "bomb.txt", string(make([]byte, 1<<20)))
+}

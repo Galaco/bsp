@@ -219,7 +219,8 @@ Use `SetRawLump(LumpPakfile, descriptor, rawZIP)` for whole-archive replacement.
 Earlier snapshots stay bound to earlier bytes; new lookup/export sees the replacement.
 No per-entry editor or disk extraction is provided. Go's standard ZIP methods0/8
 are readable; ZIP-LZMA method14 (observed in SDK Bagel) returns `zip.ErrAlgorithm`.
-Source lump LZMA support does not imply ZIP-LZMA support or a ZIP expansion cap.
+Source lump LZMA support does not imply ZIP-LZMA support. `ReadOptions.MaxDecodedLumpBytes`
+also caps each decompressed entry: a larger one returns `ErrLimitExceeded` instead of being read.
 
 ## Visibility and optional map flags
 
@@ -378,7 +379,7 @@ Evidence: [pinned SDK header](https://github.com/ValveSoftware/source-sdk-2013/b
 | 37 | primitives | T0rw | T0rw | T0rw | T0rw | 10 | `Primitives`, `SetPrimitives` | Primitive types 0 and 1 supported; sibling index/vertex spans checked; other types return unsupported. |
 | 38 | primverts | T0rw | T0rw | T0rw | T0rw | 12 | `PrimitiveVertices`, `SetPrimitiveVertices` | Owned records and explicit persistent setter; no automatic geometry or sibling-reference rebuilding. |
 | 39 | primindices | T0rw | T0rw | T0rw | T0rw | 2 | `PrimitiveIndices`, `SetPrimitiveIndices` | Owned records and explicit persistent setter; no automatic geometry or sibling-reference rebuilding. |
-| 40 | pakfile | B0r | B0r | B0r | B0r | 0 | `Pakfile`, `Pakfile.Entries`, `Pakfile.ReadFile` | Read-only ZIP snapshots with normalized first-match lookup, not-found/errors and closed readers. Whole replacement is raw; ZIP methods0/8 supported, method14 returns `zip.ErrAlgorithm`. No ZIP expansion cap. |
+| 40 | pakfile | B0r | B0r | B0r | B0r | 0 | `Pakfile`, `Pakfile.Entries`, `Pakfile.ReadFile` | Read-only ZIP snapshots with normalized first-match lookup, not-found/errors and closed readers. Whole replacement is raw; ZIP methods0/8 supported, method14 returns `zip.ErrAlgorithm`. Entries are capped at `MaxDecodedLumpBytes` decompressed. |
 | 41 | clipportalverts | T0rw | T0rw | T0rw | T0rw | 12 | `ClipPortalVertices`, `SetClipPortalVertices` | Owned records and explicit persistent setter; no automatic geometry or sibling-reference rebuilding. |
 | 42 | cubemaps | T0rw | T0rw | T0rw | T0rw | 16 | `Cubemaps`, `SetCubemaps` | Integer origin, size code and padding preserved; no texture-resource synthesis. |
 | 43 | texdatastringdata | B0rw | B0rw | B0rw | B0rw | 0 | `TextureStringData`, `SetTextureStringData` | Exact NUL-separated bytes; no automatic string-table rebasing. |

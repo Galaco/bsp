@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"strings"
 
 	"github.com/galaco/bsp/lumps"
@@ -74,7 +75,9 @@ func (pak *Pakfile) Entries() []lumps.PakEntry {
 // ReadFile uses case-insensitive slash-normalized lookup. The first matching
 // directory entry wins; '..' and leading/trailing separators are not resolved.
 // Missing paths wrap fs.ErrNotExist; empty files are successful empty reads.
-func (pak *Pakfile) ReadFile(name string) ([]byte, error) {
+// An entry that decompresses to more than maxBytes returns ErrLimitExceeded,
+// so a small archive cannot expand into an unbounded allocation.
+func (pak *Pakfile) ReadFile(name string, maxBytes uint64) ([]byte, error) {
 	if pak != nil && pak.parseErr != nil {
 		return nil, fmt.Errorf("pakfile lookup %q: %w", name, pak.parseErr)
 	}
@@ -86,11 +89,19 @@ func (pak *Pakfile) ReadFile(name string) ([]byte, error) {
 		if !strings.EqualFold(normalized, pak.names[i]) {
 			continue
 		}
+		if entry.UncompressedSize64 > maxBytes {
+			return nil, fmt.Errorf("pakfile entry %q: %d bytes exceeds limit %d: %w", entry.Name, entry.UncompressedSize64, maxBytes, ErrLimitExceeded)
+		}
 		reader, err := entry.Open()
 		if err != nil {
 			return nil, fmt.Errorf("pakfile entry %q: %w", entry.Name, err)
 		}
-		data, readErr := io.ReadAll(reader)
+		// archive/zip already fails reads past the declared size; the limit
+		// is applied to the stream too rather than relying on that.
+		data, readErr := io.ReadAll(io.LimitReader(reader, int64(min(maxBytes, math.MaxInt64-1))+1))
+		if readErr == nil && uint64(len(data)) > maxBytes {
+			readErr = fmt.Errorf("%d bytes exceeds limit %d: %w", len(data), maxBytes, ErrLimitExceeded)
+		}
 		closeErr := reader.Close()
 		if readErr != nil {
 			return nil, fmt.Errorf("pakfile entry %q: %w", entry.Name, readErr)
