@@ -1,37 +1,125 @@
+# Standard CI for the galaco Source Engine Go libraries. Every library uses the
+# same file; only the steps marked "per repo" differ.
 name: CI
 
 on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    # Weekly: fuzz for longer, and catch new Go releases and newly published
+    # vulnerabilities even when nothing is pushed.
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Use exactly the Go that setup-go installed, never a toolchain go.mod asks for.
+  GOTOOLCHAIN: local
+  # per repo: LFS files are fetched by the step below, not by checkout.
+  GIT_LFS_SKIP_SMUDGE: '1'
+  # renovate: datasource=go depName=honnef.co/go/tools
+  STATICCHECK_VERSION: v0.8.2
+  # renovate: datasource=go depName=golang.org/x/vuln
+  GOVULNCHECK_VERSION: v1.11.0
+
 jobs:
-  build:
+  test:
+    name: Test (${{ matrix.go }} Go)
     runs-on: ubuntu-latest
-    container:
-      image: golang:1.27.1-bookworm@sha256:8d48e12ec56735e9358640898b9d9b9fcca110612ed8a5567438c0a1baa24e66
-    env:
-      GIT_LFS_SKIP_SMUDGE: "1"
-      GOTOOLCHAIN: local
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # minimum: the version in go.mod's go line. stable: the latest release.
+        go: [minimum, stable]
     steps:
-      - name: Install Git LFS
+      - uses: actions/checkout@v7
+      # per repo: the real-map fixture is in Git LFS. Cache it so each run
+      # doesn't spend LFS bandwidth.
+      - name: List LFS objects
+        run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-oids
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs/objects
+          key: lfs-${{ hashFiles('.lfs-oids') }}
+      - name: Fetch LFS objects
+        run: git lfs pull && gzip -t ar_baggage.bsp.gz
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
+          go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
+          cache-dependency-path: go.mod
+      - run: go test -race ./...
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # oldstable rather than stable: staticcheck needs a release that reads
+          # a new Go's export data, and that can lag a Go release by weeks.
+          go-version: oldstable
+          cache-dependency-path: go.mod
+      - name: gofmt
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git-lfs
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Retrieve and validate bundled fixture
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::Run gofmt -w on these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+      - run: go vet ./...
+      - name: staticcheck
+        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+      - name: govulncheck
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # per repo: the real-map fixture is in Git LFS. Cache it so each run
+      # doesn't spend LFS bandwidth.
+      - name: List LFS objects
+        run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-oids
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs/objects
+          key: lfs-${{ hashFiles('.lfs-oids') }}
+      - name: Fetch LFS objects
+        run: git lfs pull && gzip -t ar_baggage.bsp.gz
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+      - name: Fuzz every target
+        env:
+          FUZZTIME: ${{ github.event_name == 'schedule' && '3m' || '10s' }}
         run: |
-          # The workspace is owned by the runner user, not the container's root
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git lfs install --local
-          git lfs pull origin --include="ar_baggage.bsp.gz" --exclude=""
-          gzip -t ar_baggage.bsp.gz
-      - name: Build
-        run: go build ./...
-      - name: Test
-        run: go test ./... -count=1
-      - name: Vet
-        run: go vet ./...
+          for pkg in $(go list ./...); do
+            for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
+              echo "::group::$target ($pkg)"
+              go test -run '^$' -fuzz "^${target}\$" -fuzztime "$FUZZTIME" "$pkg"
+              echo "::endgroup::"
+            done
+          done
+      - name: Upload failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-failures
+          path: '**/testdata/fuzz/'

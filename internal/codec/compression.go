@@ -125,6 +125,7 @@ func DecodeLZMA(raw []byte, expected uint32, allowTrailing bool, limits Limits) 
 		return nil, err
 	}
 	if n != 0 || err != io.EOF {
+		//lint:ignore ST1005 "Source" is a proper noun
 		return nil, errors.New("Source LZMA stream did not finish at its logical size")
 	}
 	return decoded, nil
@@ -201,6 +202,7 @@ func LZMAStoredSize(raw []byte, expected uint32, allowTrailing bool) (int, error
 	}
 	actual := binary.LittleEndian.Uint32(raw[4:8])
 	if actual != expected {
+		//lint:ignore ST1005 "Source" is a proper noun
 		return 0, fmt.Errorf("Source LZMA size %d differs from logical size %d", actual, expected)
 	}
 	end := uint64(sourceLZMAHeaderBytes) + uint64(binary.LittleEndian.Uint32(raw[8:12]))
@@ -208,6 +210,7 @@ func LZMAStoredSize(raw []byte, expected uint32, allowTrailing bool) (int, error
 		return 0, io.ErrUnexpectedEOF
 	}
 	if !allowTrailing && end != uint64(len(raw)) {
+		//lint:ignore ST1005 "Source" is a proper noun
 		return 0, errors.New("Source LZMA stored length differs from advertised stream length")
 	}
 	return int(end), nil

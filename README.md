@@ -1,4 +1,6 @@
-[![CI](https://github.com/galaco/bsp/actions/workflows/ci.yml/badge.svg)](https://github.com/galaco/bsp/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/galaco/bsp.svg)](https://pkg.go.dev/github.com/galaco/bsp)
+[![Go report card](https://goreportcard.com/badge/github.com/galaco/bsp)](https://goreportcard.com/report/github.com/galaco/bsp)
+[![CI](https://github.com/galaco/bsp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/galaco/bsp/actions/workflows/ci.yml)
 
 # BSP
 Go library for handling Source Engine .bsp map files.

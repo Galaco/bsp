@@ -225,6 +225,7 @@ func staticPropRepresentable(record *lumps.StaticProp, layout lumps.StaticPropLa
 		return fmt.Errorf("diffuse modulation unavailable")
 	}
 	if (sdk || layout < lumps.StaticPropCommon9) && (record.DisableXBox360 != 0 || record.Padding != [3]byte{}) {
+		//lint:ignore ST1005 "Xbox" is a proper noun
 		return fmt.Errorf("Xbox disable byte or padding unavailable")
 	}
 	if (sdk || layout < lumps.StaticPropCommon10) && record.ExtendedFlags != 0 {
