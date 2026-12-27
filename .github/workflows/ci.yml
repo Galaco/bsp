@@ -24,10 +24,6 @@ env:
   GOTOOLCHAIN: local
   # per repo: LFS files are fetched by the step below, not by checkout.
   GIT_LFS_SKIP_SMUDGE: '1'
-  # renovate: datasource=go depName=honnef.co/go/tools
-  STATICCHECK_VERSION: v0.8.2
-  # renovate: datasource=go depName=golang.org/x/vuln
-  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   test:
@@ -69,7 +65,9 @@ jobs:
           # oldstable rather than stable: staticcheck needs a release that reads
           # a new Go's export data, and that can lag a Go release by weeks.
           go-version: oldstable
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            tools/go.sum
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -81,10 +79,12 @@ jobs:
       - name: go.mod is tidy
         run: go mod tidy -diff
       - run: go vet ./...
+      # staticcheck and govulncheck are pinned in tools/go.mod, which Dependabot
+      # updates.
       - name: staticcheck
-        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+        run: go tool -modfile=tools/go.mod staticcheck ./...
       - name: govulncheck
-        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+        run: go tool -modfile=tools/go.mod govulncheck ./...
 
   fuzz:
     name: Fuzz
